@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ink &amp; Scarlet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,500;0,6..96,800;1,6..96,500&display=swap" rel="stylesheet">
+<style>
+:root{--scarlet:#e8201f;--bone:#f4efe6;--ink:#0d0d0d;--butter:#ffd23f}
+*{box-sizing:border-box;margin:0}
+body{background:var(--scarlet);color:var(--ink);font-family:'Bodoni Moda','Bodoni 72',Didot,'Times New Roman',serif}
+canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+section{position:relative;height:100svh;display:flex;align-items:flex-end;padding:clamp(16px,5vw,64px);pointer-events:none}
+section:nth-child(even){justify-content:flex-end}
+.plate{background:var(--bone);border:2px solid var(--ink);padding:1.1rem 1.3rem 1.2rem;max-width:34ch;box-shadow:6px 6px 0 var(--ink)}
+.plate h1{font-size:clamp(2.6rem,8vw,5.5rem);font-weight:800;line-height:.9;letter-spacing:-.03em}
+.plate h1 em{font-weight:500}
+.plate h2{font-size:clamp(1.6rem,3.4vw,2.4rem);font-weight:800;line-height:1;letter-spacing:-.02em}
+.plate p{margin-top:.6rem;font-size:1.02rem;line-height:1.5}
+.plate small{display:block;margin-top:.8rem;font-style:italic}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<canvas id="art" aria-label="Engraved scene drawn with vertical lines"></canvas>
+<main>
+  <section><div class="plate"><h1>Ink <em>&amp; Scarlet</em></h1><p>A scroll-driven engraving. Every picture is built from vertical lines only. The darker the spot, the fatter the line.</p><small>Scroll down. Move the pointer to bend the lines.</small></div></section>
+  <section><div class="plate"><h2>The doorway</h2><p>Scrolling wipes one scene into the next, line by line. Early visual cortex is tuned to oriented edges, so a field of parallel strokes reads as shape with no fill at all.</p></div></section>
+  <section><div class="plate"><h2>The pour</h2><p>Three inks and a single direction of stroke. A tight palette is what lets different scenes read as one hand.</p></div></section>
+</main>
+
+<script>
+(() => {
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const RED = '#e8201f', BONE = '#f4efe6', BUTTER = '#ffd23f', INK = '#0d0d0d';
+const cv = document.getElementById('art'), ctx = cv.getContext('2d');
+const dpr = Math.min(devicePixelRatio || 1, 2);
+const OW = 300;
+let W, H, OH, scenes = [], comp, cg, nL, nY, ink, rnd = Array.from({ length: 64 }, Math.random);
+
+/* ---- scenes: drawn in colour on a small offscreen; luminance becomes line weight ---- */
+function colonnade(g, w, h) {
+  const m = Math.min(w, h), cx = w / 2, cy = h * .46;
+  g.fillStyle = RED; g.fillRect(0, 0, w, h);
+  const fl = g.createLinearGradient(0, cy, 0, h); fl.addColorStop(0, '#1a1a1a'); fl.addColorStop(1, '#9a9a9a');
+  g.fillStyle = fl; g.fillRect(0, cy + .1 * m, w, h);
+  for (let i = 4; i >= 0; i--) for (const side of [-1, 1]) {
+    const s = 1 / (1 + i * .75), xc = cx + side * .9 * m * s, cw = .17 * m * s;
+    const top = cy - .75 * m * s, bot = cy + .32 * m * s;
+    const gr = g.createLinearGradient(xc - cw / 2, 0, xc + cw / 2, 0);
+    gr.addColorStop(0, BONE); gr.addColorStop(.55, '#d8d3ca'); gr.addColorStop(1, '#6b6b6b');
+    if (side > 0) { gr.addColorStop(0, '#6b6b6b'); gr.addColorStop(.45, '#d8d3ca'); gr.addColorStop(1, BONE); }
+    g.fillStyle = gr; g.fillRect(xc - cw / 2, top, cw, bot - top);
+    g.fillStyle = '#b9b4ab'; g.fillRect(xc - cw * .7, top - .03 * m * s, cw * 1.4, .035 * m * s); g.fillRect(xc - cw * .7, bot - .01 * m * s, cw * 1.4, .035 * m * s);
+  }
+  g.fillStyle = '#111'; g.fillRect(cx - .09 * m, cy - .18 * m, .18 * m, .36 * m);
+  g.fillStyle = BUTTER; for (const k of [-1, 0, 1]) g.fillRect(cx + k * .04 * m - .006 * m, cy + .02 * m, .012 * m, .05 * m);
+  const cl = g.createLinearGradient(0, h - .36 * m, 0, h); cl.addColorStop(0, BUTTER); cl.addColorStop(1, '#7a5b00');
+  g.fillStyle = cl; g.beginPath(); g.moveTo(cx - .13 * m, h); g.quadraticCurveTo(cx - .16 * m, h - .28 * m, cx - .06 * m, h - .36 * m);
+  g.lineTo(cx + .06 * m, h - .36 * m); g.quadraticCurveTo(cx + .16 * m, h - .28 * m, cx + .13 * m, h); g.fill();
+  g.fillStyle = '#111'; g.beginPath(); g.ellipse(cx, h - .44 * m, .055 * m, .075 * m, 0, 0, 7); g.fill();
+  g.beginPath(); g.ellipse(cx, h - .36 * m, .05 * m, .12 * m, 0, 0, 7); g.fill();
+}
+function doorway(g, w, h) {
+  const m = Math.min(w, h), cx = w / 2, cy = h * .46;
+  g.fillStyle = BONE; g.fillRect(0, 0, w, h);
+  for (const side of [-1, 1]) {
+    const px = cx + side * .54 * m, gr = g.createLinearGradient(px - .07 * m, 0, px + .07 * m, 0);
+    gr.addColorStop(side < 0 ? 0 : 1, '#555'); gr.addColorStop(side < 0 ? 1 : 0, BONE);
+    g.fillStyle = gr; g.fillRect(px - .07 * m, cy - .2 * m, .14 * m, .65 * m);
+  }
+  g.fillStyle = RED; g.beginPath(); g.arc(cx, cy - .02 * m, .25 * m, 0, 7); g.fill();
+  g.strokeStyle = '#111'; g.lineWidth = .07 * m; g.lineCap = 'butt';
+  g.beginPath(); g.moveTo(cx - .36 * m, cy + .45 * m); g.lineTo(cx - .36 * m, cy); g.arc(cx, cy, .36 * m, Math.PI, 0); g.lineTo(cx + .36 * m, cy + .45 * m); g.stroke();
+  const fl = g.createLinearGradient(0, cy + .45 * m, 0, h); fl.addColorStop(0, '#111'); fl.addColorStop(1, '#8c8c8c');
+  g.fillStyle = fl; g.fillRect(0, cy + .45 * m, w, h);
+  g.fillStyle = BUTTER; g.beginPath(); g.moveTo(cx - .04 * m, cy + .45 * m); g.lineTo(cx - .012 * m, cy + .2 * m); g.lineTo(cx + .012 * m, cy + .2 * m); g.lineTo(cx + .04 * m, cy + .45 * m); g.fill();
+  g.fillStyle = '#111'; g.beginPath(); g.arc(cx, cy + .17 * m, .02 * m, 0, 7); g.fill();
+  g.beginPath(); g.moveTo(cx - .012 * m, cy + .19 * m); g.lineTo(cx - .03 * m, cy + .45 * m); g.lineTo(cx + .03 * m, cy + .45 * m); g.lineTo(cx + .012 * m, cy + .19 * m); g.fill();
+}
+function pour(g, w, h) {
+  const m = Math.min(w, h), cx = w / 2 + .05 * m, cy = h * .46;
+  g.fillStyle = RED; g.fillRect(0, 0, w, h);
+  g.fillStyle = BUTTER; g.fillRect(cx - .009 * m, cy - .1 * m, .018 * m, .22 * m);
+  const bw = g.createLinearGradient(cx - .2 * m, 0, cx + .2 * m, 0); bw.addColorStop(0, BONE); bw.addColorStop(1, '#707070');
+  g.fillStyle = bw; g.beginPath(); g.moveTo(cx - .2 * m, cy + .06 * m); g.lineTo(cx + .2 * m, cy + .06 * m); g.lineTo(cx, cy + .34 * m); g.fill();
+  g.save(); g.beginPath(); g.moveTo(cx - .2 * m, cy + .06 * m); g.lineTo(cx + .2 * m, cy + .06 * m); g.lineTo(cx, cy + .34 * m); g.clip();
+  g.fillStyle = BUTTER; g.fillRect(cx - .2 * m, cy + .11 * m, .4 * m, .3 * m); g.restore();
+  g.fillStyle = BONE; g.fillRect(cx - .008 * m, cy + .34 * m, .016 * m, .22 * m);
+  g.beginPath(); g.ellipse(cx, cy + .565 * m, .13 * m, .02 * m, 0, 0, 7); g.fill();
+  g.save(); g.translate(cx - .36 * m, cy - .3 * m); g.rotate(.95);
+  const bt = g.createLinearGradient(-.07 * m, 0, .07 * m, 0); bt.addColorStop(0, BUTTER); bt.addColorStop(1, '#6b5000');
+  g.fillStyle = bt; g.fillRect(-.07 * m, 0, .14 * m, .34 * m); g.fillRect(-.025 * m, -.1 * m, .05 * m, .11 * m);
+  g.fillStyle = BONE; g.fillRect(-.07 * m, .1 * m, .14 * m, .1 * m); g.fillStyle = '#111'; g.fillRect(-.03 * m, -.13 * m, .06 * m, .035 * m);
+  const hd = g.createLinearGradient(-.11 * m, 0, .11 * m, 0); hd.addColorStop(0, BONE); hd.addColorStop(1, '#8a8a8a');
+  g.fillStyle = hd; g.beginPath(); g.roundRect(-.1 * m, .2 * m, .2 * m, .3 * m, .05 * m); g.fill(); g.restore();
+  g.fillStyle = BUTTER; for (const [dx, dy, r] of [[.1, .25, .014], [-.12, .3, .01], [.16, .12, .008]]) { g.beginPath(); g.arc(cx + dx * m, cy + dy * m, r * m, 0, 7); g.fill(); }
+}
+const makers = [colonnade, doorway, pour];
+
+function build() {
+  W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  OH = Math.round(OW * H / W);
+  scenes = makers.map(f => { const c = document.createElement('canvas'); c.width = OW; c.height = OH; f(c.getContext('2d'), OW, OH); return c; });
+  comp = document.createElement('canvas'); comp.width = OW; comp.height = OH; cg = comp.getContext('2d', { willReadFrequently: true });
+  nL = Math.max(60, Math.round(W / 6)); nY = Math.ceil(H / 5) + 1; ink = new Float32Array(nL * nY); lastKey = -1;
+}
+
+/* ---- scroll -> scene wipe -> ink grid ---- */
+let cur = 0, lastKey = -1;
+const smooth = t => t * t * (3 - 2 * t);
+function target() { const max = document.documentElement.scrollHeight - innerHeight; return max > 0 ? scrollY / max : 0; }
+function updateInk(p) {
+  const pos = p * (scenes.length - 1), a = Math.min(Math.floor(pos), scenes.length - 2), f = smooth(Math.min(1, pos - a));
+  const key = Math.round(pos * 400); if (key === lastKey) return; lastKey = key;
+  const A = scenes[a], B = scenes[a + 1], cols = 60, cw = OW / cols;
+  for (let k = 0; k < cols; k++) {
+    const th = (k / cols) * .7 + rnd[k] * .3, src = f > th ? B : A;
+    cg.drawImage(src, k * cw, 0, cw + 1, OH, k * cw, 0, cw + 1, OH);
+  }
+  const d = cg.getImageData(0, 0, OW, OH).data;
+  for (let i = 0; i < nL; i++) for (let j = 0; j < nY; j++) {
+    const u = Math.min(OW - 1, ((i + .5) / nL * OW) | 0), v = Math.min(OH - 1, (j * 5 / H * OH) | 0), q = (v * OW + u) * 4;
+    const lum = (.299 * d[q] + .587 * d[q + 1] + .114 * d[q + 2]) / 255;
+    ink[i * nY + j] = Math.max(0, Math.min(1, (.62 - lum) / .62));
+  }
+}
+
+/* ---- pointer ---- */
+let px = -999, py = -999;
+addEventListener('pointermove', e => { px = e.clientX; py = e.clientY; });
+addEventListener('pointerleave', () => { px = py = -999; });
+
+function draw(t) {
+  ctx.drawImage(comp, 0, 0, W, H);
+  ctx.fillStyle = INK; const sp = W / nL;
+  for (let i = 0; i < nL; i++) {
+    const x0 = (i + .5) * sp, L = [], R = [];
+    for (let j = 0; j < nY; j++) {
+      const y = j * 5, w = ink[i * nY + j] * sp * .56;
+      let off = REDUCED ? 0 : Math.sin(y * .014 + t * .0009 + i * .3) * 1.4;
+      if (!REDUCED) { const dx = x0 - px, dy = y - py, d2 = dx * dx + dy * dy; if (d2 < 22500) { const d = Math.sqrt(d2) || 1; off += dx / d * (150 - d) / 150 * 22; } }
+      L.push(x0 + off - w, y); R.push(x0 + off + w, y);
+    }
+    ctx.beginPath(); ctx.moveTo(L[0], L[1]);
+    for (let k = 2; k < L.length; k += 2) ctx.lineTo(L[k], L[k + 1]);
+    for (let k = R.length - 2; k >= 0; k -= 2) ctx.lineTo(R[k], R[k + 1]);
+    ctx.closePath(); ctx.fill();
+  }
+}
+
+function frame(t) {
+  cur += (target() - cur) * .12; if (Math.abs(target() - cur) < .0005) cur = target();
+  updateInk(cur); draw(t); requestAnimationFrame(frame);
+}
+document.fonts.ready.then(() => { build(); cur = target(); requestAnimationFrame(frame); });
+addEventListener('resize', build);
+})();
+</script>
+</body>
+</html>
